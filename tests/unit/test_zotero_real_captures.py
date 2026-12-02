@@ -9,6 +9,7 @@ Zotero 10.0.8 and from `api.zotero.org` (`tests/fixtures/zotero/captured/10/`, d
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
@@ -236,3 +237,26 @@ def test_the_link_is_handed_over_on_windows_and_the_browser_is_tried_if_that_fai
     monkeypatch.setattr(launch.os, "startfile", refuse, raising=False)
     assert launch.open_link("zotero://select/library/items/A") is False  # nothing could open it
     assert browser == ["zotero://select/library/items/A"]
+
+
+# ------------------------------------------------------------------------------- hygiene
+
+
+def test_no_capture_holds_an_upload_token() -> None:
+    """A file upload is authorised by a signed storage form and a one-time key, and a download by a
+    signed address. None belongs in the repository, even once it has expired."""
+    found = []
+    for path in sorted(CAPTURED.rglob("*.json")):
+        text = path.read_text(encoding="utf-8")
+        capture = json.loads(text)
+        name = path.relative_to(CAPTURED).as_posix()
+        answer = (capture.get("response") or {}).get("body")
+        if isinstance(answer, dict):
+            for field in ("prefix", "uploadKey"):
+                if field in answer and not str(answer[field]).startswith("REDACTED"):
+                    found.append(f"{name}: response {field}")
+        if re.search(r"\bupload=(?!REDACTED)", str((capture.get("request") or {}).get("body"))):
+            found.append(f"{name}: request upload key")
+        if re.search(r"files\.zotero\.net/(?!REDACTED)\w", text):
+            found.append(f"{name}: signed download address")
+    assert not found
