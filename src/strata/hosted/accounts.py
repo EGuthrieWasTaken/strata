@@ -595,6 +595,8 @@ def api_token(store: Store, token: str | None, *, now: float | None = None) -> A
         # here slipped past it (or was written by hand): refuse it rather than believe it reads
         # every project its owner is in and never stops.
         raise TokenExpired(current if expires is None else min(expires, current))
+    # Before the cap, `--days` had no upper bound: hold a token made then to the limit too.
+    expires = min(expires, row["created"] + MAX_TOKEN_DAYS * 24 * 3600)
     if expires <= current:
         raise TokenExpired(expires)
     store.execute("UPDATE api_tokens SET last_used = ? WHERE token_hash = ?", (current, digest))

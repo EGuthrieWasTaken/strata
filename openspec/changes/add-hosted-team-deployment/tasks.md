@@ -112,7 +112,8 @@
   token expired and when; the log says how many and the audit log names each), and `--days` is capped at
   365 (`accounts.MAX_TOKEN_DAYS`, a number chosen here because none was given). So an MCP client that used
   an old token stops working until it is given a new one. A token row that names no project or has no
-  expiry is also refused as expired wherever it is found. The audit log
+  expiry is also refused as expired wherever it is found, and one made to last longer than 365 days, which
+  `--days` allowed before the cap, is held to 365 days from when it was made. The audit log
   (`strata host audit`, beside `signins`) records an administrator at a shell as `command line (<login>)`.
   Disabling an account ends its tokens but is not logged as a revocation, since the decision lists token
   revocation, not account changes. A project with a symbolic link is refused on its own: its members get a 503

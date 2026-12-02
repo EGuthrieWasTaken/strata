@@ -200,3 +200,25 @@ def test_a_nonsense_length_makes_no_token(tmp_path: Path, days: float) -> None:
     with pytest.raises(accounts.AccountError):
         _token(world, "sam.okonkwo", days=days)
     assert not world.instance.store.all("SELECT 1 FROM api_tokens")
+
+
+def test_a_token_made_to_last_longer_than_the_limit_before_there_was_one_ends_at_the_limit(
+    tmp_path: Path,
+) -> None:
+    # Before the cap, `--days` had no upper bound: a token made then with `--days 100000` would
+    # otherwise outlive the limit by centuries. It is held to it wherever it is found.
+    world = hosted(tmp_path)
+    store = world.instance.store
+    made = world.clock()
+    store.execute(
+        "INSERT INTO api_tokens (token_hash, username, label, created, project, expires) "
+        "VALUES (?, 'sam.okonkwo', 'mcp', ?, 'spacing', ?)",
+        (accounts._digest("strata_from-before-the-cap"), made, made + 100_000 * DAY),
+    )
+    end = made + accounts.MAX_TOKEN_DAYS * DAY
+
+    found = accounts.api_token(store, "strata_from-before-the-cap", now=end - 1)
+    assert found is not None and found.expires == end  # and it says so, to whoever asks
+    with pytest.raises(accounts.TokenExpired) as refused:
+        accounts.api_token(store, "strata_from-before-the-cap", now=end + 1)
+    assert refused.value.expires == end  # the date the refusal gives
