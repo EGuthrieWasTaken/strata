@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -439,7 +440,9 @@ def test_a_token_is_made_for_one_project_and_expires(tmp_path: Path) -> None:
 def test_a_token_cannot_be_made_without_naming_its_project(tmp_path: Path) -> None:
     data = _project_with_sam(tmp_path)
     out = host(data, "token", "add", "sam", code=2)
-    assert "--project" in out
+    # Typer colours its error panel when it runs under GitHub Actions, and the colour codes split
+    # an option's name (`-` and `-project`), so read the text without them.
+    assert "--project" in re.sub(r"\x1b\[[0-9;]*m", "", out)
 
 
 def test_a_token_for_someone_outside_the_project_is_refused_in_plain_words(tmp_path: Path) -> None:
