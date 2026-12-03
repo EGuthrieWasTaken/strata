@@ -10,7 +10,7 @@
       "If-None-Match": "*",
       "Zotero-API-Key": "REDACTED"
     },
-    "body": "upload=3d82a294f33e813c76b158db13d3fb9e"
+    "body": "upload=REDACTED"
   },
   "response": {
     "status": 204,
