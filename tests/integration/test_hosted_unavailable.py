@@ -9,13 +9,13 @@ from __future__ import annotations
 import json
 import logging
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
 from strata import gitio
 from strata.hosted import accounts
-from strata.hosted.instance import ProjectUnavailable
+from strata.hosted.instance import Instance, ProjectUnavailable
 from strata.web.hosted import HostedServer
 from strata.web.security import parse_public_url
 from tests.integration._hosted import PUBLIC_URL, Hosted
@@ -30,6 +30,21 @@ def _link_into(h: Hosted, project: str = "spacing", where: str = LINK) -> Path:
     path.unlink(missing_ok=True)
     os.symlink("/etc/hostname", path)
     return path
+
+
+def test_a_link_is_named_with_forward_slashes_whatever_the_platform(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The path is shown to the operator and given to `git rm`, which takes `/` on every system
+    (a backslash would be eaten by a shell). Windows is simulated, so this runs everywhere."""
+    instance = Instance(tmp_path / "data", environ={})
+    root = PureWindowsPath(r"C:\data\projects\spacing")
+    monkeypatch.setattr(instance, "project_dir", lambda project_id: root)
+    monkeypatch.setattr(
+        "strata.hosted.instance._symlinks_in", lambda _root: [root / "protocol" / "leak.md"]
+    )
+
+    assert instance.symlinks_in("spacing") == ["protocol/leak.md"]
 
 
 def _restart(h: Hosted) -> None:

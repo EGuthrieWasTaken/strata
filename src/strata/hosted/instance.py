@@ -318,9 +318,11 @@ class Instance:
             raise ProjectUnavailable(project_id, links)
 
     def symlinks_in(self, project_id: str) -> list[str]:
-        """The symbolic links in a project's working tree, relative to it; changes nothing."""
+        """The symbolic links in a project's working tree, relative to it and written with `/`
+        whatever the platform (they are shown to the operator and given to `git rm`, which takes
+        `/` everywhere); changes nothing."""
         root = self.project_dir(project_id)
-        return [str(link.relative_to(root)) for link in _symlinks_in(root)]
+        return [link.relative_to(root).as_posix() for link in _symlinks_in(root)]
 
     def check_project(self, project_id: str) -> ProjectUnavailable | None:
         """Secure a project and remember whether the instance will serve it: why not, or `None`."""
