@@ -39,8 +39,9 @@ to the suite.
 
 ```python
 files = tuple(
-    StagedFile(name=f["name"], label=f["label"], size=int(f["size"]),
-               path=directory / f["name"])        # f["name"] is trusted verbatim here
+    StagedFile(
+        name=f["name"], label=f["label"], size=int(f["size"]), path=directory / f["name"]
+    )  # f["name"] is trusted verbatim here
     for f in meta["files"]
 )
 ```
