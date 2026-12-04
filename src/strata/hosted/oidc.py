@@ -43,6 +43,7 @@ from urllib.parse import urlencode
 import httpx2
 import jwt
 
+from strata.hosted import accounts
 from strata.hosted.instance import Instance, OidcProvider
 from strata.hosted.store import Store
 
@@ -67,8 +68,9 @@ class Identity:
     subject: str
     email: str | None
     name: str | None
-    #: The invitation the person started from, when they are accepting one.
-    invitation: str | None
+    #: The invitation the person started from, when they are accepting one, as
+    #: `accounts.invitation_digest` names it: the flow never holds the token itself.
+    invitation_digest: str | None
 
 
 def _b64(data: bytes) -> str:
@@ -157,10 +159,13 @@ class OidcClient:
         now = self._clock()
         store = self.instance.store
         store.execute("DELETE FROM oidc_flows WHERE created < ?", (now - FLOW_LIFETIME,))
+        # A hash, like the `invitations` table's: a copy of the database taken while a sign-in is
+        # pending must not hold a token that can be used (docs/security-review-hosted-3.md, F3).
+        digest = accounts.invitation_digest(invitation) if invitation is not None else None
         store.execute(
             "INSERT INTO oidc_flows (state, provider, nonce, verifier, invitation, created) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (state, self.provider.id, nonce, verifier, invitation, now),
+            (state, self.provider.id, nonce, verifier, digest, now),
         )
         params = {
             "response_type": "code",
@@ -221,7 +226,7 @@ class OidcClient:
         return tokens
 
     def _oidc_identity(
-        self, tokens: dict[str, Any], nonce: str, invitation: str | None
+        self, tokens: dict[str, Any], nonce: str, invitation_digest: str | None
     ) -> Identity:
         id_token = tokens.get("id_token")
         if not isinstance(id_token, str):
@@ -258,10 +263,10 @@ class OidcClient:
             subject=str(claims["sub"]),
             email=email,
             name=claims.get("name"),
-            invitation=invitation,
+            invitation_digest=invitation_digest,
         )
 
-    def _github_identity(self, tokens: dict[str, Any], invitation: str | None) -> Identity:
+    def _github_identity(self, tokens: dict[str, Any], invitation_digest: str | None) -> Identity:
         access = tokens.get("access_token")
         if not isinstance(access, str):
             raise OidcError("GitHub sent no access token")
@@ -276,5 +281,5 @@ class OidcClient:
             subject=str(user["id"]),
             email=user.get("email"),
             name=user.get("name") or user.get("login"),
-            invitation=invitation,
+            invitation_digest=invitation_digest,
         )

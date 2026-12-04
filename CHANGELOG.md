@@ -503,6 +503,15 @@ All notable changes to `strata` are documented here. Format follows
 
 ### Fixed
 
+- **Hosted instance security, third pass** (`docs/security-review-hosted-3.md`): a `batch.json` pushed to a
+  project's remote could make the import-review page read, and a lead's confirmation import, a file outside
+  the project (another project's records among them), because a staged file's name was trusted when read
+  back; a staged name is now checked as it was when written, and a pushed batch no longer stops that
+  project's sync. Also: the sign-in state cookie is `__Host-` prefixed (login CSRF through a sibling
+  site), an invitation carried through a sign-in provider is held as a hash, `--trusted-proxy '*'`
+  believes the right-most `X-Forwarded-For` entry rather than the one a client writes, and a request
+  path with `.` or `..` in it needs the lead role, whatever its first segment says. The state cookie's
+  new name signs out nobody, but a sign-in begun before the upgrade must be started again.
 - **Hosted instance security** (`docs/security-review-hosted.md`): a symbolic link pushed to a project's
   remote is now checked out as a plain file (it could otherwise lead the screens outside the project), an
   invitation can no longer be used twice by concurrent requests, a new password signs out the old

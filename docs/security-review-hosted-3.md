@@ -264,3 +264,20 @@ The hosted mode is carefully built and mostly holds up under real adversarial ex
 finding that matters for a release is **F1**, a cross-project read-and-import through an unsanitised
 staged file name that anyone with push access to one project can set up. The rest are low-severity
 hardening items. None of this substitutes for a review by someone who did not write the code.
+
+## What was done about it
+
+Done on 3 December 2026, each with a test written first that failed for the reason the finding gives.
+The review above is left as it was written.
+
+| Finding | What changed | Test |
+|---|---|---|
+| F1 | `UploadStaging.open` holds every name read from `batch.json` to one plain file name and the path it makes to the batch's own directory, and treats a `batch.json` of the wrong shape as an unknown batch. Removing a batch that git tracks (discard, expiry, purge) puts back what git has, so a pushed batch cannot leave the tree dirty and stop the sync loop. The review's third suggestion, purging staged batches on every pull, was not done: it would delete other members' uploads in progress, and the read-side check closes the hole without it. | `test_web_uploads.py` (names, links, shape, tracked batches); `test_hosted_hardening.py::test_a_batch_pushed_to_the_remote_cannot_read_or_import_a_file_outside_the_project`, which pushes a force-added batch from a second clone and reads it as an observer |
+| F2 | `__Host-strata_oidc_state`, `Path=/` | `test_hosted_auth_oidc.py::test_the_sign_in_state_cookie_is_host_only_so_a_sibling_site_cannot_plant_it` |
+| F3 | `oidc_flows.invitation` holds `accounts.invitation_digest(token)`; the callback uses the invitation by its digest (`use_invitation_digest`). The column keeps its name, and now holds the digest. | `test_hosted_oidc.py` (a dump of the database mid-flow holds no token) |
+| F4 | The maintainer chose to make `*` believe the right-most `X-Forwarded-For` entry (`_RightmostForwardedFor`). The compose comment, the wiki page and the option's help now say to name the proxy and when `*` is right. The shipped compose file still uses `*`: a fixed subnet can collide with an operator's other networks. | `test_hosted_proxy_warning.py` |
+| F5 | A path with a `.` or `..` segment needs `lead` | `test_hosted_web.py` |
+| Nits | The world-writable `HOME` is kept (a `--user uid:gid` needs it to run git). The secret-file newline needed no change; a test shows it. The three stale passages in the earlier review are corrected. | `test_hosted_secrets.py` |
+
+Not done, and the same as the review's own last line: this was still the kind of reviewer that wrote
+the code. Task 4.6 stays open until the maintainer decides on an independent review.

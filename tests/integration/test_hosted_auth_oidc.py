@@ -115,6 +115,27 @@ def test_the_providers_client_secret_is_never_shown(tmp_path: Path) -> None:
         assert "client-secret-value" not in response.headers.get("location", "")
 
 
+def test_the_sign_in_state_cookie_is_host_only_so_a_sibling_site_cannot_plant_it(
+    tmp_path: Path,
+) -> None:
+    """docs/security-review-hosted-3.md, F2. Without the `__Host-` prefix, a network attacker or a
+    sibling subdomain that can write a cookie for the parent domain could plant a state of their
+    own and pair it with a matching `state` in the callback URL, signing the victim's browser in
+    as the attacker (login CSRF). The prefix makes the browser refuse any cookie that is not
+    Secure, host-only (no Domain) and Path=/."""
+    h, _fake = _with_provider(tmp_path)
+
+    started = h.client().get("/auth/university/start")
+
+    (cookie,) = [v for k, v in started.headers.multi_items() if k == "set-cookie"]
+    name, _, rest = cookie.partition("=")
+    attributes = {a.strip().split("=")[0].lower(): a.strip().lower() for a in rest.split(";")[1:]}
+    assert name == "__Host-strata_oidc_state"
+    assert "secure" in attributes and "httponly" in attributes
+    assert attributes["path"] == "path=/" and "domain" not in attributes
+    assert attributes["samesite"] == "samesite=lax"  # the provider's redirect is cross-site
+
+
 def test_a_callback_started_in_another_browser_signs_nobody_in(tmp_path: Path) -> None:
     """Login CSRF: an attacker's half-finished sign-in, completed in a victim's browser."""
     h, fake = _with_provider(tmp_path)

@@ -103,6 +103,17 @@
   an untrusted proxy, invitation use with OpenID Connect, an audit log of grants, failing closed on a
   symbolic link). The maintainer decided them on 20 November 2026 (4.7 to 4.13). Still by the same kind
   of reviewer that wrote the code, so 4.6 stays open for the maintainer's decision on an independent review.
+  A third pass (`docs/security-review-hosted-3.md`, 3 December 2026), which drove the real OIDC verifier, OpenSSH
+  and Caddy, found one High and four lesser items, all fixed with tests that failed first: a staged file's name
+  was trusted when read back, so a `batch.json` pushed to a project's remote could read and import a file outside
+  the project (F1; names are now checked on read, and removing a batch that git tracks leaves the tree clean);
+  the OIDC state cookie is `__Host-` prefixed (F2); an invitation carried through a provider is held as a hash
+  (F3); with `--trusted-proxy '*'` the right-most `X-Forwarded-For` entry is believed (F4; the compose file and
+  the wiki now prefer naming the proxy); a path with `.` or `..` needs `lead` (F5). Left as they were, on purpose:
+  the world-writable `HOME` in the image (a `--user uid:gid` needs it, and one uid runs in the container), and
+  the secret-file newline (the key file written for ssh already gets its closing newline back; a test says so).
+  Still by the kind of reviewer that wrote the code, so 4.6 stays open for the maintainer's decision on an
+  independent review.
 - 4.7 to 4.14 are built, each with tests written first (the maintainer's decisions of 20 November 2026,
   `docs/security-review-hosted.md`). Choices the decisions left open: a new token lasts 90 days unless
   `--days` says otherwise (`--project` is required), and the instance's state is brought up to

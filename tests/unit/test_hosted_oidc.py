@@ -115,6 +115,37 @@ def test_an_oidc_sign_in_yields_the_providers_verified_identity(tmp_path: Path) 
         client.finish(state=state, code="good-code")
 
 
+def test_an_invitation_held_for_the_length_of_a_flow_is_held_as_a_hash(tmp_path: Path) -> None:
+    """docs/security-review-hosted-3.md, F3. The `invitations` table keeps only a hash, so a copy of
+    the database cannot be replayed as an invitation; the flow that carries one through the
+    provider and back must not undo that for the minutes it lasts."""
+    fake = FakeProvider()
+    instance = _instance(tmp_path)
+    accounts.add_user(instance.store, "priya")
+    token = accounts.create_invitation(instance.store, "priya")
+    client = _client(instance, fake)
+
+    state = _begin(client, fake, invitation=token)
+
+    with instance.store.connect() as db:
+        copy_of_the_database = "\n".join(db.iterdump())
+    assert token not in copy_of_the_database  # nothing in it can be used as the invitation
+    identity = client.finish(state=state, code="good-code")
+    assert identity.invitation_digest == accounts.invitation_digest(token)
+    assert accounts.use_invitation_digest(instance.store, identity.invitation_digest) == "priya"
+    with pytest.raises(accounts.AccountError, match="expired or has already been used"):
+        accounts.use_invitation(instance.store, token)  # one use, whichever way it is named
+
+
+def test_a_sign_in_that_carries_no_invitation_has_no_digest(tmp_path: Path) -> None:
+    fake = FakeProvider()
+    client = _client(_instance(tmp_path), fake)
+
+    identity = client.finish(state=_begin(client, fake), code="good-code")
+
+    assert identity.invitation_digest is None
+
+
 @pytest.mark.parametrize(
     ("claims", "message"),
     [

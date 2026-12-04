@@ -20,7 +20,12 @@
 #   docker compose run --rm strata host member add spacing sam --actor sam --role screener
 #
 # The instance's own port is never published: only Caddy, on 80 and 443, is reachable, so the
-# X-Forwarded-* headers the instance believes (--trusted-proxy '*') can only come from Caddy.
+# X-Forwarded-* headers the instance believes (--trusted-proxy '*') can only come from Caddy, which
+# replaces whatever a client sent. '*' believes every address that reaches the instance, so it is
+# right only while that stays true: if you publish the port, add another container to this network,
+# or put a different proxy in front, name the proxy's address instead (--trusted-proxy <address>, or
+# STRATA_TRUSTED_PROXY). With '*' the instance believes the right-most X-Forwarded-For entry, the
+# address the last proxy saw, so a proxy that appends to the header is read correctly too.
 services:
   strata:
     build: ../..

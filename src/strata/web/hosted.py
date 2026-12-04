@@ -158,13 +158,13 @@ class HostedServer:
     def secure(self) -> bool:
         return self.public_url.scheme == "https"
 
-    def _cookie(self, base: str, *, host_only: bool = True) -> str:
+    def _cookie(self, base: str) -> str:
         """`base` for this instance. Cookies are shared by every port of a host name, so an
         instance on a port of its own (and a `strata serve` beside it) gets names of its own;
         on the scheme's default port the name is bare, as it always was. `__Host-` makes the
         browser refuse the cookie unless it is Secure, host-only and `/`."""
         name = cookie_name(base, self.public_url.port)
-        return f"__Host-{name}" if self.secure and host_only else name
+        return f"__Host-{name}" if self.secure else name
 
     @property
     def session_cookie(self) -> str:
@@ -176,8 +176,10 @@ class HostedServer:
 
     @property
     def oidc_state_cookie(self) -> str:
-        # Scoped to `/auth/`, which `__Host-` does not allow.
-        return self._cookie(_OIDC_STATE_COOKIE, host_only=False)
+        # `__Host-` like the session's, so that a sibling site or a network attacker that can write
+        # a cookie for this host name cannot plant a state of its own (login CSRF); the prefix
+        # needs `Path=/` (docs/security-review-hosted-3.md, F2).
+        return self._cookie(_OIDC_STATE_COOKIE)
 
     def _wake(self) -> None:
         if self.worker is not None:
@@ -587,7 +589,7 @@ def _routes(server: HostedServer) -> list[Route | Mount]:
         # cross-site navigation, which a `Strict` cookie would not accompany.
         state = parse_qs(urlsplit(url).query).get("state", [""])[0]
         response.set_cookie(
-            server.oidc_state_cookie, _digest(state), max_age=600, path="/auth/",
+            server.oidc_state_cookie, _digest(state), max_age=600, path="/",
             secure=server.secure, httponly=True, samesite="lax",
         )  # fmt: skip
         return response
@@ -610,9 +612,9 @@ def _routes(server: HostedServer) -> list[Route | Mount]:
                     state=request.query_params.get("state"), code=request.query_params.get("code")
                 )
             )
-            if identity.invitation is not None:
-                username = accounts.use_invitation(
-                    store, identity.invitation, now=server.clock(),
+            if identity.invitation_digest is not None:
+                username = accounts.use_invitation_digest(
+                    store, identity.invitation_digest, now=server.clock(),
                     identity=(provider.id, identity.subject),
                 )  # fmt: skip
             else:
@@ -657,7 +659,7 @@ def _routes(server: HostedServer) -> list[Route | Mount]:
             request, "hosted/continue.html", {"target": "/", "user": None, "csrf": ""}
         )
         server.start_session(response, username)
-        response.delete_cookie(server.oidc_state_cookie, path="/auth/")
+        response.delete_cookie(server.oidc_state_cookie, path="/")
         return response
 
     return [
@@ -1133,13 +1135,43 @@ class _ForwardedForWatch:
         await self.app(scope, receive, send)
 
 
+class _RightmostForwardedFor:
+    """For `--trusted-proxy '*'`: keeps only the right-most `X-Forwarded-For` entry.
+
+    Given named proxies, uvicorn believes the right-most entry that is not one of them. Given `*`,
+    every address is a proxy, so it has no such stopping point and takes the *left-most* entry,
+    which is the one a client writes. A proxy that appends to the header (nginx's
+    `proxy_add_x_forwarded_for`) puts the address it actually saw at the right, so that is the one
+    to believe: with only it left, what a client wrote cannot be taken for its address, to dodge
+    the per-client sign-in limit or to aim that limit at someone else
+    (docs/security-review-hosted-3.md, F4). A proxy that replaces the header, as the shipped Caddy
+    does, sends one entry, which is the same entry.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket"):
+            lines = [value for name, value in scope["headers"] if name == b"x-forwarded-for"]
+            if lines:
+                nearest = b", ".join(lines).rsplit(b",", 1)[-1].strip()
+                scope["headers"] = [
+                    *(h for h in scope["headers"] if h[0] != b"x-forwarded-for"),
+                    (b"x-forwarded-for", nearest),
+                ]
+        await self.app(scope, receive, send)
+
+
 def create_served_app(server: HostedServer, *, trusted_proxies: str) -> Any:
     """The application as it is served: `X-Forwarded-Proto` and `X-Forwarded-For` are believed
     from `trusted_proxies` (the reverse proxy terminating TLS) and from nobody else, and a header
     from anyone else is warned about once."""
     from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-    believed = ProxyHeadersMiddleware(create_hosted_app(server), trusted_hosts=trusted_proxies)
+    believed: Any = ProxyHeadersMiddleware(create_hosted_app(server), trusted_hosts=trusted_proxies)
+    if _TrustedProxies(trusted_proxies).everyone:
+        believed = _RightmostForwardedFor(believed)
     return _ForwardedForWatch(believed, server, trusted_proxies)
 
 

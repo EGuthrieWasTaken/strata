@@ -202,6 +202,25 @@ def test_gitio_environment_sets_author_and_committer_for_the_block(
     ]
 
 
+@pytest.mark.parametrize("ending", ["", "\n", "\n\n"])
+def test_a_deploy_key_from_a_secret_file_reaches_ssh_with_exactly_one_closing_newline(
+    tmp_path: Path, ending: str
+) -> None:
+    """docs/security-review-hosted-3.md, nit. A secret read from a file loses its surrounding
+    newlines, and OpenSSH will not read a private key that does not end in one, so the key file the
+    instance hands to ssh is written with the newline put back, whatever the secret file ended in."""
+    secrets = _secrets(tmp_path)
+    (tmp_path / "run-secrets").mkdir()
+    (tmp_path / "run-secrets" / "deploy-key").write_text(DEPLOY_KEY + ending, encoding="utf-8")
+    tmp_dir = tmp_path / "instance" / "tmp"
+
+    with git_credential_env(
+        secrets, kind="ssh-key", secret="deploy-key", username=None, tmp_dir=tmp_dir
+    ):
+        (key_file,) = tmp_dir.iterdir()
+        assert key_file.read_text(encoding="utf-8") == DEPLOY_KEY + "\n"
+
+
 def test_the_instance_key_can_come_from_a_container_secret_file(tmp_path: Path) -> None:
     key_file = tmp_path / "strata_instance_key"
     key_file.write_text(generate_key().decode() + "\n")
