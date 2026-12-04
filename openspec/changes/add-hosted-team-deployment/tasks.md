@@ -32,7 +32,7 @@
 - [x] 4.3 Validate `Host`/`Origin` against the public URL; disable the inactivity exit in hosted mode
 - [x] 4.4 Server-side blinding between users on the same instance, including MCP responses
 - [x] 4.5 Remote credentials and OIDC secrets from operator-supplied secrets or encrypted at rest; never in a review repository or echoed in the UI
-- [ ] 4.6 Security review before release
+- [x] 4.6 Security review before release *(three passes, all by the kind of reviewer that wrote the code; the maintainer closed the task on 4 December 2026 without an independent review, see the notes below)*
 - [x] 4.7 Host keys: keep trust on first use as the default, let the operator pin a project's SSH host key when adding it, and print the accepted key's fingerprint at the first clone
 - [x] 4.8 API tokens name one project and expire (`strata host token add --project --days`, at most 365 days); existing tokens are expired by the upgrade *(decided as "keep working until revoked"; the maintainer then asked for them to be expired on upgrade and `--days` to be capped, which is what is built)*
 - [x] 4.9 A signed-in person can change their own password with their current one; their other sessions end
@@ -87,7 +87,7 @@
   (assigned and undecided). The local screens already show no colleague's opinion before adjudication; on the
   instance the adjudication queue and the criteria-impact previews (web and MCP) also leave out records the
   member is blinded to, and the adjudication queue needs the adjudicator or lead role.
-- 4.6 is open. A first pass over the hosted mode, done while building it, found and fixed: hooks run from the
+- 4.6 is ticked, with a caveat (see the end of this note). A first pass over the hosted mode, done while building it, found and fixed: hooks run from the
   repository (`.strata/hooks` is versioned, so anyone able to push to a project's remote could have run code on
   the instance; the instance now points `core.hooksPath` at its own copy), unbounded bodies on the
   pre-sign-in forms (now refused over 1 MiB or without a length), login CSRF through the OIDC callback (the
@@ -102,7 +102,7 @@
   (host-key pinning, per-project and expiring API tokens, self-service password change, a warning for
   an untrusted proxy, invitation use with OpenID Connect, an audit log of grants, failing closed on a
   symbolic link). The maintainer decided them on 20 November 2026 (4.7 to 4.13). Still by the same kind
-  of reviewer that wrote the code, so 4.6 stays open for the maintainer's decision on an independent review.
+  of reviewer that wrote the code, so 4.6 stayed open for the maintainer's decision on an independent review.
   A third pass (`docs/security-review-hosted-3.md`, 3 December 2026), which drove the real OIDC verifier, OpenSSH
   and Caddy, found one High and four lesser items, all fixed with tests that failed first: a staged file's name
   was trusted when read back, so a `batch.json` pushed to a project's remote could read and import a file outside
@@ -112,8 +112,10 @@
   the wiki now prefer naming the proxy); a path with `.` or `..` needs `lead` (F5). Left as they were, on purpose:
   the world-writable `HOME` in the image (a `--user uid:gid` needs it, and one uid runs in the container), and
   the secret-file newline (the key file written for ssh already gets its closing newline back; a test says so).
-  Still by the kind of reviewer that wrote the code, so 4.6 stays open for the maintainer's decision on an
-  independent review.
+  Still by the kind of reviewer that wrote the code. On 4 December 2026 the maintainer ticked 4.6 on the
+  strength of these three passes. **No review by someone who did not write the code has been done**; the
+  third pass narrows what one would need to look at (`docs/security-review-hosted-3.md`), and an operator
+  who wants one before exposing an instance is not told otherwise.
 - 4.7 to 4.14 are built, each with tests written first (the maintainer's decisions of 20 November 2026,
   `docs/security-review-hosted.md`). Choices the decisions left open: a new token lasts 90 days unless
   `--days` says otherwise (`--project` is required), and the instance's state is brought up to

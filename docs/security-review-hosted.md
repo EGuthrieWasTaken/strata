@@ -6,6 +6,10 @@ second pass after the one done while the hosted mode was built (listed in that c
 until the maintainer decides whether this suffices or a review by someone else is wanted before a
 release.
 
+**Status, 4 December 2026:** the maintainer ticked task 4.6 after the third pass
+(`docs/security-review-hosted-3.md`). No independent review has been done; this document is
+otherwise as it was written.
+
 ## Scope
 
 `src/strata/hosted/` (accounts, sessions, invitations, API tokens, memberships, OpenID Connect,

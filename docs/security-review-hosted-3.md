@@ -280,4 +280,8 @@ The review above is left as it was written.
 | Nits | The world-writable `HOME` is kept (a `--user uid:gid` needs it to run git). The secret-file newline needed no change; a test shows it. The three stale passages in the earlier review are corrected. | `test_hosted_secrets.py` |
 
 Not done, and the same as the review's own last line: this was still the kind of reviewer that wrote
-the code. Task 4.6 stays open until the maintainer decides on an independent review.
+the code. Task 4.6 stayed open until the maintainer decided on an independent review.
+
+**Status, 4 December 2026:** the maintainer ticked task 4.6 on the strength of these three passes.
+That closes the task, not the question above: no review by someone who did not write the code has
+been done, and one is still worth having before an instance is exposed to people outside the team.

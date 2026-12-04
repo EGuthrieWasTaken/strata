@@ -160,8 +160,9 @@ choices to the maintainer, who decided them on 20 November 2026. Each is built.
 
 - **Security surface.** This is the first mode exposed beyond localhost. A
   dedicated security review is a release gate for this change. The reading above
-  is a second look by the kind of reviewer that wrote the code, not that review,
-  which remains open (task 4.6).
+  is a second look by the kind of reviewer that wrote the code, not that review.
+  The maintainer ticked task 4.6 on 4 December 2026 after three such passes, without an
+  independent review (see `tasks.md`).
 - **SSH host keys are tested against a stand-in.** The environment the decisions
   were built in has no SSH client, so the options the instance gives ssh, the
   known_hosts file it sees and the messages were tested against a stand-in `ssh`;
