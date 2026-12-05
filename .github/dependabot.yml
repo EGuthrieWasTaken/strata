@@ -12,6 +12,12 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # `init` and `analyze` must be the same version: CodeQL warns about a workflow whose steps
+    # differ, and the check then fails. Bumped one at a time they were two pull requests that
+    # could not pass (#137 and #138), so they arrive as one.
+    groups:
+      codeql-action:
+        patterns: ["github/codeql-action/*"]
 
   # Keeps the Playwright that the browser tests use (tests/browser/package.json, pinned exactly)
   # current. A new Playwright can change how pages render, so it arrives as a pull request that runs
