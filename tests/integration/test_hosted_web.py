@@ -21,6 +21,7 @@ from tests.integration._hosted import (
     csrf_from,
     hosted,
     post,
+    session_csrf,
     sign_in,
 )
 
@@ -309,6 +310,51 @@ def test_matrix_of_capabilities() -> None:
     assert may("lead", members_mod.LEAD)
 
 
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/screen/../criteria/INC-01/edit"),
+        ("POST", "/screen/./../criteria/INC-01/edit"),
+        ("POST", "/./criteria/INC-01/edit"),
+        ("POST", "/screen/.."),
+        ("GET", "/records/../adjudicate/title-abstract"),
+        ("GET", "/records/./x"),
+        ("GET", "/-/../records"),
+    ],
+)
+def test_a_path_with_dot_segments_needs_the_strongest_capability(method: str, path: str) -> None:
+    """docs/security-review-hosted-3.md, F5. The gate judges a request by the first segment of its
+    path, so `/screen/../criteria/...` was read as `screen`. Nothing today treats the path as
+    anything but literal, so the router answers 404; the gate must not depend on that, so a path the
+    gate and a router could read differently is judged by the strictest reading."""
+    assert members_mod.required_capability(method, path) == members_mod.LEAD
+
+
+def test_a_screener_is_refused_a_path_that_climbs_into_a_lead_route(tmp_path: Path) -> None:
+    h = hosted(tmp_path)
+    sam, ethan = h.signed_in("sam.okonkwo"), h.signed_in("ethan.g")
+    session_csrf(sam), session_csrf(ethan)  # the first read of a project syncs it; let that pass
+    root = h.instance.project_dir("spacing")
+    head, criteria = gitio.current_commit(root), (root / "protocol" / "criteria.yaml").read_bytes()
+
+    for dots in ("%2e%2e", ".."):
+        response = sam.post(
+            f"/p/spacing/screen/{dots}/criteria/INC-01/edit",
+            data={"csrf_token": session_csrf(sam), "direction": "editorial"},
+        )
+        assert response.status_code == 403, (dots, response.status_code)
+    # The lead is not turned away by the gate (the router has no such route, and says so).
+    assert (
+        ethan.post(
+            "/p/spacing/screen/%2e%2e/criteria/INC-01/edit",
+            data={"csrf_token": session_csrf(ethan), "direction": "editorial"},
+        ).status_code
+        == 404
+    )
+    assert gitio.current_commit(root) == head  # nothing was committed
+    assert (root / "protocol" / "criteria.yaml").read_bytes() == criteria
+
+
 def test_lead_manages_members_in_the_browser(tmp_path: Path) -> None:
     h = hosted(tmp_path)
     accounts.add_user(h.instance.store, "priya", password=PASSWORD)
@@ -430,7 +476,7 @@ def test_an_instance_on_a_port_of_its_own_names_its_cookies_after_it(tmp_path: P
     default = h.server
     assert default.session_cookie == "__Host-strata_session"
     assert default.signin_cookie == "__Host-strata_signin"
-    assert default.oidc_state_cookie == "strata_oidc_state"
+    assert default.oidc_state_cookie == "__Host-strata_oidc_state"
     other = HostedServer(
         h.instance,
         public_url=parse_public_url("https://strata.example.test:8443"),
@@ -438,7 +484,7 @@ def test_an_instance_on_a_port_of_its_own_names_its_cookies_after_it(tmp_path: P
     )
     assert other.session_cookie == "__Host-strata_session_8443"
     assert other.signin_cookie == "__Host-strata_signin_8443"
-    assert other.oidc_state_cookie == "strata_oidc_state_8443"
+    assert other.oidc_state_cookie == "__Host-strata_oidc_state_8443"
     plain = HostedServer(
         h.instance,
         public_url=parse_public_url("http://localhost:8765"),

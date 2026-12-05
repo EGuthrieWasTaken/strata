@@ -134,6 +134,17 @@ def sanitise_filename(label: str) -> str:
     return f"{stem}.{extension}" if extension else stem
 
 
+def _is_plain_file_name(name: str) -> bool:
+    """Whether `name` is one file name and nothing else: no directory part of either kind, not
+    `.` or `..`, and none of the control characters `sanitise_filename` removes. A name `stage`
+    wrote always is; one that is not can only have been written by someone else."""
+    return (
+        name not in {"", ".", ".."}
+        and not re.search(r"[\\/]", name)
+        and all(unicodedata.category(c) not in {"Cc", "Cf"} for c in name)
+    )
+
+
 def unique_name(name: str, taken: set[str]) -> str:
     """`name`, or `name` with `-2`, `-3`... before its extension, so no two files in a batch share
     one (compared without regard to case, because the staging area may sit on a file system that
@@ -286,36 +297,46 @@ class UploadStaging:
         if not _BATCH_ID.fullmatch(batch_id):
             raise UnknownBatch(_NOT_RECOGNISED)
         directory = self.root / batch_id
+        # batch.json is read back from the working tree, which a `git pull` can write to: anyone
+        # who can push to the project's remote can commit one of their own (`git add -f` overrides
+        # the ignore). So it is as untrusted as a browser's file name, and a name in it is held to
+        # what `stage` would have written, and its path to the batch's own directory, before it is
+        # ever used (docs/security-review-hosted-3.md, F1). Anything else in it that is not the
+        # shape `stage` writes is an unknown batch, not an error.
         try:
             meta = json.loads((directory / "batch.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            created = float(meta["created"])
+            if self._clock() - created > self.ttl:
+                self._remove(directory)
+                raise ExpiredBatch("that upload has expired; please upload the file again")
+            files = tuple(self._staged_file(directory, entry) for entry in meta["files"])
+            context = dict(meta.get("context", {}))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             raise UnknownBatch(_NOT_RECOGNISED) from None
-        if self._clock() - float(meta["created"]) > self.ttl:
-            shutil.rmtree(directory, ignore_errors=True)
-            raise ExpiredBatch("that upload has expired; please upload the file again")
-        files = tuple(
-            StagedFile(
-                name=f["name"],
-                label=f["label"],
-                size=int(f["size"]),
-                path=directory / f["name"],
-            )
-            for f in meta["files"]
-        )
         return StagedBatch(
-            id=batch_id,
-            directory=directory,
-            files=files,
-            created=float(meta["created"]),
-            context=dict(meta.get("context", {})),
+            id=batch_id, directory=directory, files=files, created=created, context=context
         )
+
+    def _staged_file(self, directory: Path, entry: Mapping[str, Any]) -> StagedFile:
+        """One file of a batch, from its batch.json entry; `ValueError` unless its name is one
+        plain file name and the path it makes is a file directly inside this batch's directory."""
+        name = entry["name"]
+        if not isinstance(name, str) or not _is_plain_file_name(name):
+            raise ValueError(f"not a file name: {name!r}")
+        path = directory / name
+        if (
+            directory.resolve().parent != self.root.resolve()
+            or path.resolve().parent != directory.resolve()
+        ):
+            raise ValueError(f"outside the batch: {name!r}")
+        return StagedFile(name=name, label=str(entry["label"]), size=int(entry["size"]), path=path)
 
     # -- removing
 
     def discard(self, batch_id: str) -> None:
         """Remove a batch (a malformed or unknown id removes nothing)."""
         if _BATCH_ID.fullmatch(batch_id):
-            shutil.rmtree(self.root / batch_id, ignore_errors=True)
+            self._remove(self.root / batch_id)
 
     def purge(self, *, everything: bool = False) -> int:
         """Remove batches older than the lifetime, or all of them; returns how many."""
@@ -338,9 +359,21 @@ class UploadStaging:
                     created = directory.stat().st_mtime
                 if now - created <= self.ttl:
                     continue
-            shutil.rmtree(directory, ignore_errors=True)
+            self._remove(directory)
             removed += 1
         return removed
+
+    def _remove(self, directory: Path) -> None:
+        """Remove a batch's directory, leaving git's view of the working tree as it was.
+
+        Nothing the instance stages is tracked, but a `git pull` can bring in a batch that someone
+        committed (`git add -f` overrides the ignore). Deleting a tracked file shows as a change,
+        and a sync needs a clean tree, so a pushed batch would stop that project's sync loop at
+        its next discard, expiry or purge (docs/security-review-hosted-3.md, F1). What git tracks
+        is put back instead; it is inert, because a name in a batch is checked before it is used.
+        """
+        shutil.rmtree(directory, ignore_errors=True)
+        gitio.run(["checkout", "--", str(directory)], cwd=self.repo_root, check=False)
 
 
 # ------------------------------------------------------------------------------------ formats

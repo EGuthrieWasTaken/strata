@@ -6,6 +6,10 @@ second pass after the one done while the hosted mode was built (listed in that c
 until the maintainer decides whether this suffices or a review by someone else is wanted before a
 release.
 
+**Status, 4 December 2026:** the maintainer ticked task 4.6 after the third pass
+(`docs/security-review-hosted-3.md`). No independent review has been done; this document is
+otherwise as it was written.
+
 ## Scope
 
 `src/strata/hosted/` (accounts, sessions, invitations, API tokens, memberships, OpenID Connect,
@@ -24,7 +28,7 @@ Each has a test that fails without the fix.
 
 | # | Finding | Who could do it | Fix | Test |
 |---|---|---|---|---|
-| 1 | **A symbolic link in a project's remote was checked out as a link.** The screens read and write a review's files by path, so a link (say `protocol/question.md -> ../../instance/...`) would let them read or overwrite files outside the project: the instance's state, its key, its hooks (code that git runs), or another project | Anyone who can push to a project's remote | Projects are cloned with `core.symlinks=false` from the first checkout, and every project gets it in `secure_project`; a link arrives as a small file holding the link's text. An existing project that has a link in its working tree is refused at start-up, naming it | `test_hosted_hardening.py`: a link pushed to the remote is checked out as a plain file; an instance refuses a project that already has one |
+| 1 | **A symbolic link in a project's remote was checked out as a link.** The screens read and write a review's files by path, so a link (say `protocol/question.md -> ../../instance/...`) would let them read or overwrite files outside the project: the instance's state, its key, its hooks (code that git runs), or another project | Anyone who can push to a project's remote | Projects are cloned with `core.symlinks=false` from the first checkout, and every project gets it in `secure_project`; a link arrives as a small file holding the link's text. An existing project that has a link in its working tree is refused on its own, naming the link; the instance still starts and serves the rest (decision 7) | `test_hosted_hardening.py`: a link pushed to the remote is checked out as a plain file; an instance refuses a project that already has one |
 | 2 | **An invitation could be used twice** by two requests at once: it was checked, then marked used, in two statements | Whoever holds the invitation link (it is a bearer token) | Marking it used is now the check: `UPDATE ... WHERE used = 0 AND expires >= now`, and no row changed means refused | `test_hosted_accounts.py::test_an_invitation_checked_by_two_requests_at_once_is_used_only_once` |
 | 3 | **A new password left the old sessions alive**, so resetting a password (`strata host user`, or a new invitation) did not sign out whoever had it | Someone with a stolen session | `set_password` ends the account's sessions in the same transaction | `test_a_new_password_ends_the_sessions_signed_in_with_the_old_one` |
 | 4 | **The members form could demote the project's only lead**, leaving no one able to manage members or resolve conflicts (the remove button already refused this) | A lead, by mistake | `add_member` refuses to change the only lead's role | `test_the_only_lead_cannot_be_demoted_by_the_members_form` |
@@ -45,7 +49,7 @@ Also hardened: `gitio.clone` now passes `--` before the URL, so no URL can be re
 - **The gate:** `Host` and `Origin` checked against the public URL; plain HTTP redirected or
   refused; a body without a length or over 1 MiB refused before sign-in; CSP, `nosniff`,
   `X-Frame-Options: DENY`, `no-store` and HSTS on every response; no access log (invitation tokens
-  are in paths); `X-Forwarded-*` believed only from `--trusted-proxies`.
+  are in paths); `X-Forwarded-*` believed only from `--trusted-proxy`.
 - **Authorisation:** every request inside a project needs a membership; a non-member gets the same
   404 whether the project exists or not; writes are denied unless a role is listed for them
   (anything unlisted needs `lead`); CSRF on every mutating form; the MCP endpoint needs an API token
@@ -71,7 +75,7 @@ does not make.
 | # | Decision |
 |---|---|
 | 1 | Optional pinning: trust on first use stays the default, the operator can supply a project's host key, and the first clone prints the accepted key's fingerprint |
-| 2 | Tokens name one project and expire; existing tokens work until revoked |
+| 2 | Tokens name one project and expire; existing tokens are expired by the upgrade (changed afterwards, see below) |
 | 3 | Self-service password change, with the current password; other sessions end |
 | 4 | Warn once on `X-Forwarded-For` from an untrusted address |
 | 5 | Check the identity is not linked elsewhere before using the invitation |
@@ -83,7 +87,7 @@ refused, why, and how to fix it (task 4.14). Messages to someone who is not a me
 reveal whether a project exists.
 
 **Built** (tasks 4.7 to 4.14, each with tests that failed first). The option the review calls
-`--trusted-proxies` is `--trusted-proxy` in the code. The host-key behaviour was tested against a
+The option is `--trusted-proxy` (an earlier draft of this document wrote `--trusted-proxies`). The host-key behaviour was tested against a
 stand-in for `ssh` (there is no SSH client where it was built), not against OpenSSH; see the notes in
 the change's `tasks.md`. This is still a reading of the code by the kind of reviewer that wrote it:
 task 4.6 stays open.
@@ -105,7 +109,7 @@ The choices as they were put:
 3. **People cannot change their own password**; only an administrator can, by setting one or
    sending a new invitation. A self-service change (with the current password) is the usual
    expectation.
-4. **The per-client sign-in limit depends on `--trusted-proxies` being right.** Behind a proxy that
+4. **The per-client sign-in limit depends on `--trusted-proxy` being right.** Behind a proxy that
    is not listed, every request comes from the proxy's address: 20 failures from anyone lock out
    everyone using passwords for 15 minutes. `strata host` could warn when it sees `X-Forwarded-For`
    from an address it does not trust.
@@ -114,5 +118,6 @@ The choices as they were put:
    new one. Harmless, but confusing.
 6. **Membership changes and token creation are not logged** the way sign-ins are. An instance log
    of who granted what would help after an incident.
-7. **A project with a symbolic link stops the instance from starting** (finding 1). That fails
-   closed; the alternative is to start and refuse that project alone.
+7. **A project with a symbolic link could stop the instance from starting** (finding 1). That fails
+   closed; the alternative is to start and refuse that project alone, which decision 7 chose and
+   which is what is built.

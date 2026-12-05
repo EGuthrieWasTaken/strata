@@ -199,10 +199,10 @@ def test_sign_in_providers_that_do_not_exist_or_cannot_be_reached(tmp_path: Path
     import hashlib
 
     client.cookies.set(
-        "strata_oidc_state",
+        "__Host-strata_oidc_state",
         hashlib.sha256(b"made-up").hexdigest(),
         domain="strata.example.test",
-        path="/auth/",
+        path="/",
     )
     stale = client.get("/auth/uni/callback?state=made-up&code=y")
     assert stale.status_code == 403 and "expired" in stale.text

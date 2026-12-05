@@ -112,6 +112,7 @@ CREATE TABLE IF NOT EXISTS oidc_flows (
     provider TEXT NOT NULL,
     nonce TEXT NOT NULL,
     verifier TEXT NOT NULL,
+    -- the sha256 of the invitation token the sign-in began from, never the token itself
     invitation TEXT,
     created REAL NOT NULL
 );

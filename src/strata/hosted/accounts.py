@@ -310,6 +310,13 @@ def invitation_user(store: Store, token: str, *, now: float | None = None) -> st
     return str(row["username"])
 
 
+def invitation_digest(token: str) -> str:
+    """What the database keeps of an invitation token. A sign-in flow that must carry an invitation
+    across a redirect to a provider carries this, not the token, so that a copy of the database
+    never holds a token that could be used (docs/security-review-hosted-3.md, F3)."""
+    return _digest(token)
+
+
 def use_invitation(
     store: Store,
     token: str,
@@ -317,8 +324,20 @@ def use_invitation(
     now: float | None = None,
     identity: tuple[str, str] | None = None,
 ) -> str:
-    """Use an invitation up; its user name. Two requests with the same token cannot both use it:
-    the update that marks it used is also the check that it was not.
+    """Use an invitation up; its user name. See `use_invitation_digest`."""
+    return use_invitation_digest(store, _digest(token), now=now, identity=identity)
+
+
+def use_invitation_digest(
+    store: Store,
+    digest: str,
+    *,
+    now: float | None = None,
+    identity: tuple[str, str] | None = None,
+) -> str:
+    """Use up the invitation whose token has this `invitation_digest`; its user name. Two requests
+    with the same token cannot both use it: the update that marks it used is also the check that
+    it was not.
 
     `identity` is a sign-in provider's `(provider, subject)` the person is accepting the invitation
     with. It is linked to the invited account in the same transaction as the invitation is used,
@@ -327,7 +346,6 @@ def use_invitation(
     rather than needing a new invitation.
     """
     current = now if now is not None else time.time()
-    digest = _digest(token)
     expired = AccountError("this invitation has expired or has already been used")
     with store.connect() as db:
         row = db.execute(

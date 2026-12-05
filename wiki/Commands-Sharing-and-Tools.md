@@ -63,7 +63,7 @@ strata host [OPTIONS] COMMAND
 | `--public-url` | str |  | The https:// URL people use to reach the instance (default: instance.toml's) (environment variable `STRATA_PUBLIC_URL`) |
 | `--bind` | str | `127.0.0.1` | Address to listen on (0.0.0.0 in a container) |
 | `--port` | int | `8000` | Port to listen on |
-| `--trusted-proxy` | str | `127.0.0.1` | Address(es) of the TLS-terminating proxy whose X-Forwarded-* headers are believed (environment variable `STRATA_TRUSTED_PROXY`) |
+| `--trusted-proxy` | str | `127.0.0.1` | Address(es) of the TLS-terminating proxy whose X-Forwarded-* headers are believed. Name the proxy; '*' believes every address, and is safe only when nothing but the proxy can reach the instance (environment variable `STRATA_TRUSTED_PROXY`) |
 | `--insecure-local-testing` | flag |  | Accept plain HTTP and issue sessions over it: only to try an instance locally |
 
 ### `strata host init`

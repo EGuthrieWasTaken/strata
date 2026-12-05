@@ -110,6 +110,56 @@ def test_a_trusted_proxys_header_still_decides_which_client_signed_in(tmp_path: 
     assert accounts.signin_log(h.instance.store)[0]["client"] == STRANGER
 
 
+def _recorded_client(
+    h: Any, app: Any, peer: str, forwarded: list[str] | str, *, username: str = "sam.okonkwo"
+) -> str:
+    """The address the sign-in log records for a failed sign-in that reaches `app` from `peer`
+    carrying these `X-Forwarded-For` header lines."""
+    lines = [forwarded] if isinstance(forwarded, str) else forwarded
+    headers = [("X-Forwarded-For", line) for line in lines]
+    browser = _client(app, peer)
+    page = browser.get("/signin", headers=headers)
+    browser.post(
+        "/signin",
+        headers=headers,
+        data={"csrf_token": csrf_from(page.text), "username": username, "password": "wrong!!"},
+    )
+    return str(accounts.signin_log(h.instance.store)[0]["client"])
+
+
+def test_with_a_star_the_address_the_proxy_appended_is_believed_not_the_one_a_client_wrote(
+    tmp_path: Path,
+) -> None:
+    """docs/security-review-hosted-3.md, F4. A proxy that appends to `X-Forwarded-For` (nginx's
+    `proxy_add_x_forwarded_for`) puts the address it saw on the right; whatever the client wrote
+    stays on the left. uvicorn trusts the left-most entry for `*`, which would let a client pick
+    its own address (rotating it to dodge the per-client sign-in limit, or pinning the limit onto
+    someone else)."""
+    h = hosted(tmp_path)
+    star = create_served_app(h.server, trusted_proxies="*")
+
+    forged_then_real = "9.9.9.9, 198.51.100.5"
+    assert _recorded_client(h, star, PROXY, forged_then_real) == "198.51.100.5"
+    # The same when the proxy added its own header line instead of extending the client's.
+    assert _recorded_client(h, star, PROXY, ["9.9.9.9", "198.51.100.5"]) == "198.51.100.5"
+    # A proxy that replaces the header (Caddy), as the shipped deployment has, is unaffected.
+    assert _recorded_client(h, star, PROXY, "198.51.100.7") == "198.51.100.7"
+    # And a named proxy was already right: it believes the right-most address that is not a proxy.
+    named = create_served_app(h.server, trusted_proxies=PROXY)
+    assert _recorded_client(h, named, PROXY, forged_then_real) == "198.51.100.5"
+
+
+def test_with_a_star_the_scheme_a_proxy_reports_is_still_believed(tmp_path: Path) -> None:
+    h = hosted(tmp_path)
+    star = create_served_app(h.server, trusted_proxies="*")
+
+    # Reaching the instance over plain HTTP is refused, unless a trusted proxy says it was HTTPS.
+    plain = TestClient(star, base_url="http://strata.example.test", client=(PROXY, 5000),
+                       follow_redirects=False)  # fmt: skip
+    assert plain.get("/signin").status_code != 200
+    assert plain.get("/signin", headers={"X-Forwarded-Proto": "https"}).status_code == 200
+
+
 def test_the_running_server_is_the_watched_app_and_leaves_forwarded_headers_to_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

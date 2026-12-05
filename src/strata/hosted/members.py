@@ -84,8 +84,15 @@ def may(role: str, capability: str) -> bool:
 
 
 def required_capability(method: str, path: str) -> str:
-    """The capability a request inside a project needs; `path` is relative to the project."""
+    """The capability a request inside a project needs; `path` is relative to the project.
+
+    The first segment decides, so a path that could be read as another route (`/screen/../criteria`)
+    must not be judged by the segment in front of the dots. Nothing resolves one today, and the
+    router answers 404, but the gate does not rely on that: a path with a `.` or `..` segment
+    needs the strongest capability (docs/security-review-hosted-3.md, F5)."""
     segments = [s for s in path.split("/") if s]
+    if any(segment in (".", "..") for segment in segments):
+        return LEAD
     first = segments[0] if segments else ""
     if method in ("GET", "HEAD"):
         return _READ_CAPABILITY.get(first, READ)

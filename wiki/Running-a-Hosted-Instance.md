@@ -65,6 +65,15 @@ looks like it comes from the proxy, so twenty failed sign-ins from anyone would 
 sign-in for 15 minutes. If a request arrives with an `X-Forwarded-For` header from an address that is not
 listed, the instance says so once in its log, naming the address and the option to add it to.
 
+Name the proxy's address (`--trusted-proxy 10.0.0.2`, or a network such as `10.0.0.0/24`). The shipped compose
+file uses `--trusted-proxy '*'`, which believes every address that reaches the instance. That is right there
+only because nothing but Caddy can reach it: Caddy replaces any `X-Forwarded-For` a client sends, and the
+instance's port is not published. If you publish the port, add another container to its network, or put a
+different proxy in front, name the proxy instead. With `*` the instance believes the right-most
+`X-Forwarded-For` entry, the address the last proxy saw, so a proxy that appends to the header (nginx's
+`proxy_add_x_forwarded_for`) is read correctly, but a client that reaches the instance directly can still
+choose its own address.
+
 ## Add a project
 
 A project is a review repository. To put an existing review on the instance, clone it from its remote with a

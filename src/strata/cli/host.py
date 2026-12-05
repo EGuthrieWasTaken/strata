@@ -142,7 +142,11 @@ def host(
         "127.0.0.1",
         "--trusted-proxy",
         envvar="STRATA_TRUSTED_PROXY",
-        help="Address(es) of the TLS-terminating proxy whose X-Forwarded-* headers are believed",
+        help=(
+            "Address(es) of the TLS-terminating proxy whose X-Forwarded-* headers are believed. "
+            "Name the proxy; '*' believes every address, and is safe only when nothing but the "
+            "proxy can reach the instance"
+        ),
     ),
     insecure_local_testing: bool = typer.Option(
         False,

@@ -238,6 +238,14 @@ and warn once in its log, naming the address and the option that trusts it.
 - **WHEN** a request from a trusted proxy carries `X-Forwarded-For`
 - **THEN** the client address it names is used for the sign-in limit, and nothing is warned about
 
+#### Scenario: Every address trusted
+
+- **GIVEN** an instance started with `--trusted-proxy '*'`
+- **WHEN** a request carries `X-Forwarded-For: 9.9.9.9, 198.51.100.5`, as a proxy that appends to the
+  header sends it for a client that wrote `9.9.9.9`
+- **THEN** the client address used for the sign-in limit is the right-most entry, `198.51.100.5`, and
+  the instance does not take the address the client wrote
+
 ### Requirement: Instance secrets never reach a repository
 
 Remote credentials and identity-provider secrets MUST come from operator-supplied

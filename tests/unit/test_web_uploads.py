@@ -6,6 +6,7 @@ working tree, so they are tested as properties as well as by example.
 
 import io
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -374,6 +375,133 @@ def test_batch_metadata_survives_a_restart_of_the_store(tmp_path: Path) -> None:
     assert reopened.open(batch.id).files[0].label == "a.ris"
     meta = json.loads((batch.directory / "batch.json").read_text(encoding="utf-8"))
     assert meta["files"][0]["name"] == "a.ris"
+
+
+# --- a batch.json is data a git pull can carry (docs/security-review-hosted-3.md, F1)
+#
+# `.strata/tmp/` is ignored, but `git add -f` overrides that in a clone, so anyone who can push to
+# a project's remote can put a batch.json of their own choosing in the instance's working copy. The
+# names in it are read back to build paths, so they are as untrusted as a browser's file name.
+
+
+def _forge(batch_directory: Path, mutate: object) -> None:
+    """Rewrite a staged batch's batch.json the way someone with push access could."""
+    path = batch_directory / "batch.json"
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    mutate(meta)  # type: ignore[operator]
+    path.write_text(json.dumps(meta), encoding="utf-8")
+
+
+def _outside_file(tmp_path: Path) -> Path:
+    secret = tmp_path / "other-project" / "derived" / "pool.tsv"
+    secret.parent.mkdir(parents=True)
+    secret.write_text("title\tdoi\nsecret\t10.1/x\n", encoding="utf-8")
+    return secret
+
+
+def test_a_staged_name_that_climbs_out_of_the_batch_is_refused(tmp_path: Path) -> None:
+    staging = _staging(tmp_path)
+    batch = staging.stage([("a.ris", _file("x"))])
+    secret = _outside_file(tmp_path)
+    climbing = os.path.relpath(secret, batch.directory).replace(os.sep, "/")
+    assert climbing.startswith("../")  # the forged name really does leave the batch
+    _forge(batch.directory, lambda meta: meta["files"][0].update(name=climbing))
+
+    with pytest.raises(UnknownBatch, match="not recognised"):
+        staging.open(batch.id)
+
+
+def test_an_absolute_staged_name_is_refused(tmp_path: Path) -> None:
+    staging = _staging(tmp_path)
+    batch = staging.stage([("a.ris", _file("x"))])
+    secret = _outside_file(tmp_path)
+    _forge(batch.directory, lambda meta: meta["files"][0].update(name=str(secret)))
+
+    with pytest.raises(UnknownBatch, match="not recognised"):
+        staging.open(batch.id)
+
+
+@pytest.mark.parametrize(
+    "name", ["", ".", "..", "a/b.ris", "a\\b.ris", "../a.ris", "C:\\x.ris", "x\x00.ris"]
+)
+def test_a_staged_name_that_is_not_one_plain_file_name_is_refused(
+    tmp_path: Path, name: str
+) -> None:
+    staging = _staging(tmp_path)
+    batch = staging.stage([("a.ris", _file("x"))])
+    _forge(batch.directory, lambda meta: meta["files"][0].update(name=name))
+
+    with pytest.raises(UnknownBatch):
+        staging.open(batch.id)
+
+
+def test_a_staged_file_that_is_a_link_out_of_the_batch_is_refused(tmp_path: Path) -> None:
+    staging = _staging(tmp_path)
+    batch = staging.stage([("a.ris", _file("x"))])
+    secret = _outside_file(tmp_path)
+    (batch.directory / "a.ris").unlink()
+    try:
+        (batch.directory / "a.ris").symlink_to(secret)
+    except OSError:
+        pytest.skip("this file system cannot make symbolic links")
+
+    with pytest.raises(UnknownBatch, match="not recognised"):
+        staging.open(batch.id)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda meta: meta["files"][0].pop("name"),
+        lambda meta: meta["files"][0].update(name=7),
+        lambda meta: meta["files"][0].update(size="many"),
+        lambda meta: meta.update(files="a.ris"),
+        lambda meta: meta.pop("created"),
+    ],
+    ids=["no-name", "name-not-text", "size-not-a-number", "files-not-a-list", "no-created"],
+)
+def test_a_batch_json_with_the_wrong_shape_is_unknown_not_an_error(
+    tmp_path: Path, mutate: object
+) -> None:
+    staging = _staging(tmp_path)
+    batch = staging.stage([("a.ris", _file("x"))])
+    _forge(batch.directory, mutate)
+
+    with pytest.raises(UnknownBatch, match="not recognised"):
+        staging.open(batch.id)
+
+
+def _tracked_batch(staging: UploadStaging) -> uploads.StagedBatch:
+    """A batch as a pull from a hostile remote would leave it: committed (`git add -f`) in the
+    working tree, so that deleting it would show as a change."""
+    batch = staging.stage([("a.ris", _file("x"))])
+    gitio.run(["add", "-f", "--", f".strata/tmp/uploads/{batch.id}"], cwd=staging.repo_root)
+    gitio.commit(staging.repo_root, "a batch somebody pushed")
+    assert not gitio.is_dirty(staging.repo_root)
+    return batch
+
+
+@pytest.mark.parametrize("how", ["discard", "expiry", "purge"])
+def test_removing_a_batch_that_a_pull_brought_in_does_not_dirty_the_tree(
+    tmp_path: Path, how: str
+) -> None:
+    # A sync needs a clean tree. If removing a git-tracked batch left its deletion uncommitted, a
+    # push of one would wedge that project's sync loop until an operator stepped in (F1's second
+    # effect). The batch is inert once its names are checked, so it is left as git has it.
+    clock = _Clock()
+    staging = _staging(tmp_path, clock)
+    batch = _tracked_batch(staging)
+
+    if how == "discard":
+        staging.discard(batch.id)
+    elif how == "expiry":
+        clock.now += uploads.BATCH_TTL_SECONDS + 1
+        with pytest.raises(ExpiredBatch):
+            staging.open(batch.id)
+    else:
+        staging.purge(everything=True)
+
+    assert not gitio.is_dirty(staging.repo_root)
 
 
 # ------------------------------------------------------------------------------------ formats
