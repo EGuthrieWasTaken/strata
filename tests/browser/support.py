@@ -37,6 +37,15 @@ def playwright_available() -> bool:
     return probe.returncode == 0
 
 
+def run_node(args: list[str], *, timeout: float) -> subprocess.CompletedProcess[str]:
+    """Run Node on `args` and read what it printed, as UTF-8, which is what Node writes.
+
+    `text=True` alone decodes with the platform's locale: cp1252 on Windows, where the arrow of a
+    page's back link (`←`, bytes e2 86 90) cannot be read. The reader thread died, `stdout` came
+    back `None`, and the nightly's `browser (windows-latest)` job failed on it every night."""
+    return subprocess.run(["node", *args], capture_output=True, encoding="utf-8", timeout=timeout)
+
+
 needs_browser = pytest.mark.skipif(
     not REQUIRED and not playwright_available(),
     reason="needs Node with Playwright and Chromium (tests/browser/package.json)",

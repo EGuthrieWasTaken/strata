@@ -34,7 +34,7 @@ from scripts import seed_hosted
 
 from strata.hosted import accounts
 from strata.hosted.instance import Instance
-from tests.browser.support import needs_browser
+from tests.browser.support import needs_browser, run_node
 
 pytestmark = pytest.mark.browser
 
@@ -85,11 +85,8 @@ def test_a_hosted_instance_in_a_real_browser(instance: tuple[str, Path]) -> None
     store = Instance(out / "data", environ={}).store
     invitation = "/invite/" + accounts.create_invitation(store, "olive")
 
-    result = subprocess.run(
-        ["node", str(SCRIPT), "hosted", origin, seed_hosted.PASSWORD, invitation],
-        capture_output=True,
-        text=True,
-        timeout=900,
+    result = run_node(
+        [str(SCRIPT), "hosted", origin, seed_hosted.PASSWORD, invitation], timeout=900
     )
     assert result.stdout.strip(), result.stderr
     report = json.loads(result.stdout.strip().splitlines()[-1])

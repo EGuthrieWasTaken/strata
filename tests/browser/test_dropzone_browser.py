@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from strata.core.init import init_repository
-from tests.browser.support import needs_browser
+from tests.browser.support import needs_browser, run_node
 
 pytestmark = pytest.mark.browser
 
@@ -48,9 +48,7 @@ def test_a_person_can_drop_files_on_a_search_and_import_them(tmp_path: Path) -> 
         assert url, "the server never announced its address"
         time.sleep(1)  # the address is printed just before the port accepts connections
 
-        result = subprocess.run(
-            ["node", str(SCRIPT), url], capture_output=True, text=True, timeout=240
-        )
+        result = run_node([str(SCRIPT), url], timeout=240)
 
         assert result.returncode == 0, result.stderr or result.stdout
         report = json.loads(result.stdout.strip().splitlines()[-1])

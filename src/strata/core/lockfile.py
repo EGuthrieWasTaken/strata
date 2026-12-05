@@ -73,6 +73,29 @@ else:
         return (on_disk.st_dev, on_disk.st_ino) == (held.st_dev, held.st_ino)
 
 
+#: Refusals to open the lock file that mean "not this instant", not "no". Windows answers an open
+#: that lands while another handle is removing the file (see `release`) with a sharing violation,
+#: which the C runtime reports as EACCES, so a waiter was refused by a holder that was merely
+#: letting go. On POSIX a refusal is a real one and is raised at once.
+_OPEN_REFUSALS_TO_RETRY: tuple[type[OSError], ...] = (
+    (PermissionError,) if sys.platform == "win32" else ()
+)
+
+
+def _open(path: Path, deadline: float) -> int:
+    """Open the lock file, creating it.
+
+    A refusal in `_OPEN_REFUSALS_TO_RETRY` is tried again until `deadline` and then raised as what
+    it is: a person is told the file would not open, not that someone holds the lock."""
+    while True:
+        try:
+            return os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        except _OPEN_REFUSALS_TO_RETRY:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(POLL_SECONDS)
+
+
 class LockTimeout(Exception):
     """The lock stayed held by someone else for the whole timeout."""
 
@@ -100,7 +123,7 @@ def acquire(path: Path, timeout: float) -> tuple[int, int | None]:
     """
     deadline = time.monotonic() + timeout
     while True:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        fd = _open(path, deadline)
         try:
             locked = _try_lock(fd)
             while not locked and time.monotonic() < deadline:
