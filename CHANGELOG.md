@@ -503,6 +503,13 @@ All notable changes to `strata` are documented here. Format follows
 
 ### Fixed
 
+- **Two writers on Windows no longer fail with `PermissionError` on the repository lock.** The lock file
+  is removed on every release, and on Windows an open that lands while that removal is under way is
+  refused (a sharing violation, which the C runtime reports as EACCES). The writer that was refused died
+  on the error instead of waiting for the lock it was about to be given; it now tries again until its
+  timeout and, if the file will not open by then, raises the error as it is. On other systems a refusal is
+  still raised at once. Seen once in CI, in `test_two_writers_on_one_file_number_and_chain_their_events_in_turn`
+  on Windows with Python 3.11.
 - **Hosted instance security, third pass** (`docs/security-review-hosted-3.md`): a `batch.json` pushed to a
   project's remote could make the import-review page read, and a lead's confirmation import, a file outside
   the project (another project's records among them), because a staged file's name was trusted when read

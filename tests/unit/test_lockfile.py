@@ -5,6 +5,8 @@ What matters is what happens to a lock when its holder does not get to clean up,
 holders can never overlap, including across the moment one of them removes the file.
 """
 
+import errno
+import os
 import subprocess
 import sys
 import threading
@@ -13,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from strata.core import lockfile
 from strata.core.repo import LockTimeoutError, Repo, repo_lock
 from tests.unit._locks import held_elsewhere
 
@@ -146,3 +149,69 @@ def test_a_timeout_when_the_holder_cannot_be_named_says_unknown(tmp_path: Path) 
     with held_elsewhere(repo):  # repo_lock is re-entrant within one thread
         lock_path.write_text("not a number", encoding="ascii")
         _try_to_take(repo, 0.2, match="held by process unknown")
+
+
+def _refuse_opens(monkeypatch: pytest.MonkeyPatch, *, times: int | None) -> list[object]:
+    """Make `os.open` answer `PermissionError`, as Windows does to an open that lands while another
+    handle is removing the file: `times` times and then truly open, or for good if `times` is None.
+    Returns the paths it refused."""
+    real_open = os.open
+    refused: list[object] = []
+
+    def refusing(path: object, flags: int, mode: int = 0o777) -> int:
+        if times is None or len(refused) < times:
+            refused.append(path)
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return real_open(path, flags, mode)  # type: ignore[call-overload,no-any-return]
+
+    monkeypatch.setattr(os, "open", refusing)
+    return refused
+
+
+def test_a_waiter_refused_by_a_release_in_progress_tries_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lock file is removed on every release, and on Windows an open that lands while that
+    removal is under way is refused (a sharing violation, reported as EACCES). Two writers on one
+    file hit it now and then, and the one refused died on `PermissionError` instead of waiting
+    for the lock it was about to be given."""
+    monkeypatch.setattr(lockfile, "_OPEN_REFUSALS_TO_RETRY", (PermissionError,))
+    refused = _refuse_opens(monkeypatch, times=3)
+    lock_path = tmp_path / "lock"
+
+    fd, previous = lockfile.acquire(lock_path, timeout=10)
+    lockfile.release(lock_path, fd)
+
+    assert len(refused) == 3
+    assert previous is None
+
+
+def test_an_open_that_stays_refused_is_raised_when_the_wait_is_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Trying again is for a refusal that passes. One that does not (the file is not the user's to
+    open) ends with the wait, as the error it is, not as a lock held by someone."""
+    monkeypatch.setattr(lockfile, "_OPEN_REFUSALS_TO_RETRY", (PermissionError,))
+    _refuse_opens(monkeypatch, times=None)
+    started = time.monotonic()
+
+    with pytest.raises(PermissionError):
+        lockfile.acquire(tmp_path / "lock", timeout=0.3)
+
+    assert time.monotonic() - started >= 0.3
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows retries a refused open, by design")
+def test_where_a_refusal_is_a_real_one_it_is_raised_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On POSIX a `PermissionError` from the open is the file's permissions, which waiting does
+    not change; a person should not sit out the whole timeout to be told so."""
+    refused = _refuse_opens(monkeypatch, times=None)
+    started = time.monotonic()
+
+    with pytest.raises(PermissionError):
+        lockfile.acquire(tmp_path / "lock", timeout=5)
+
+    assert len(refused) == 1
+    assert time.monotonic() - started < 1
