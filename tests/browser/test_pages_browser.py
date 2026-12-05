@@ -35,7 +35,7 @@ from pathlib import Path
 import pytest
 from scripts import seed_review
 
-from tests.browser.support import REQUIRED, needs_browser, playwright_available
+from tests.browser.support import REQUIRED, needs_browser, playwright_available, run_node
 
 pytestmark = pytest.mark.browser
 
@@ -98,9 +98,7 @@ def servers(seeded: Path) -> Iterator[dict[str, str]]:
 
 
 def _scenario(name: str, *args: str) -> dict[str, object]:
-    result = subprocess.run(
-        ["node", str(SCRIPT), name, *args], capture_output=True, text=True, timeout=600
-    )
+    result = run_node([str(SCRIPT), name, *args], timeout=600)
     assert result.stdout.strip(), result.stderr
     report = json.loads(result.stdout.strip().splitlines()[-1])
     assert report["failures"] == [], "\n".join(report["failures"])
